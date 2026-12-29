@@ -1,0 +1,63 @@
+name: Update project identity
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/update-title.yml']
+permissions:
+  contents: write
+jobs:
+  update:
+    if: github.repository == 'boinlee/weavers-valley'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Align the README, app title and launcher labels
+        shell: python
+        run: |
+          from pathlib import Path
+          import ast, re
+          name = 'Frame to World'
+          intro = """# Frame to World
+
+          사진 한 장이나 짧은 영상을 직접 걸어 다닐 수 있는 3D 공간으로 바꾸는 프로젝트입니다. 카메라가 있던 자리에서 몇 걸음 옆으로 움직여 보세요. 같은 장면 속 주인공과 배경을 새로운 각도에서 볼 수 있습니다.
+
+          [**Frame to World 체험하기**](https://weavers-valley.vercel.app)
+
+          - **웹에서 탐험하기** — 첫 화면에서 아홉 가지 예제 중 하나를 골라 장면 속으로 들어가 보세요. 영상 예제에서는 원본과 3D 공간 속 움직임을 나란히 비교할 수 있습니다.
+          - **내 장면으로 만들기** — GPU가 있는 컴퓨터에 스튜디오를 설치하면 내 사진이나 영상에서 주인공을 고르고 새로운 3D 공간을 만들 수 있습니다.
+
+          **마을로 들어가기**를 선택하면 다리와 숲을 지나 다섯 가지 실을 모으는 짧은 탐험도 즐길 수 있습니다."""
+          for path in ["README.md","web/index.html","web/js/main.js","laptop/install_all.sh","laptop/models_nui.py","laptop/run.sh","studio/HANDOFF.md","studio/check.py","studio/server.py","tools/setup_head.sh","tools/build_greybox.py","unreal/import_valley.py"]:
+              p = Path(path)
+              text = p.read_text()
+              if path == 'README.md':
+                  assert 'https://weavers-valley.vercel.app' in text and '## 내 컴퓨터에서 바로 보기' in text
+                  text = intro + '\n\n' + text[text.index('## 내 컴퓨터에서 바로 보기'):]
+              if path == 'web/index.html':
+                  text = re.sub(r'^<meta name="claude:search".*$', '<meta name="description" content="사진과 영상 속 장면을 걸어 다닐 수 있는 3D 공간으로 바꾸는 Frame to World. 아홉 가지 장면을 직접 탐험해 보세요.">',text,flags=re.M)
+                  text = text.replace("영상이나 사진 한 장이 사방으로 이어진 세계가 됩니다. 들어가서 걸어 보세요.", "사진과 영상 속으로 걸어 들어가 보세요. 한 걸음 옮길 때마다 같은 장면이 다르게 보입니다.")
+              if path == 'README.md':
+                  text = text.replace("그래픽카드가 없어도 됩니다. 마을을 걷고, 완성된 예시 세계 아홉 개에 들어갈 수 있습니다.", "프로젝트 폴더에서 아래 명령을 실행하면 웹 체험판을 로컬에서 열 수 있습니다.")
+                  text = text.replace("축, 단위 테스트(설계 v2 순서 0)를", "축과 단위를")
+                  text = re.sub(r'^영상에는 카메라 앞쪽만.*$', '카메라에 담기지 않은 방향과 피사체 뒤에 가려진 영역은 주변 풍경을 바탕으로 생성합니다. 후보 이미지에서 눈에 띄는 오류를 걸러 내고, 생성에 실패하면 배경을 좌우로 반사해 360도 장면을 구성합니다.',text,flags=re.M)
+                  text = re.sub(r'^\*\*권리:\*\* .*?배경을 3D로 만드는 SHARP 모델', '### 모델 및 예제 라이선스\n\n공개할 때는 직접 촬영했거나 공개 허가를 받은 자료를 사용하세요. 배경을 3D로 만드는 SHARP 모델',text,flags=re.M)
+                  text = text.replace('는 친구의 작품이고 LICENSE가 없으니, 포크하거나 그 코드를 함께 공개하기 전에 만든 사람의 확인이 필요합니다.', '의 코드를 재배포하기 전에는 원저작자의 허가 범위를 확인하세요.')
+                  text = text.replace("**직조공의 계곡**을 실행하거나", "**Frame to World**를 실행하거나")
+              text = text.replace("앱 메뉴의 직조공의 계곡으로 여세요.", "앱 메뉴에서 Frame to World를 실행하세요.").replace("직조공의 계곡으로 여세요.", "Frame to World를 실행하세요.").replace("직조공의 계곡에 꼭", "Frame to World에 꼭")
+              text = text.replace("직조공의 계곡", name).replace("Weaver's Valley",name)
+              if path == 'tools/setup_head.sh':
+                  text = text.replace('grep -q "^# Frame to World: 이어서 일하는 Claude에게"', 'grep -Eq "^# (Frame to World|직조공의 계곡): 이어서 일하는 Claude에게"')
+              if path.endswith('index.html'):
+                  assert '<title>'+name+'</title>' in text and '<h1>'+name+'</h1>' in text
+              if path.endswith('.py'):
+                  ast.parse(text)
+              if path == 'README.md':
+                  assert text.startswith('# '+name+'\n') and 'https://weavers-valley.vercel.app' in text
+              p.write_text(text)
+      - name: Publish Frame to World titles
+        run: |
+          git add -- README.md web/index.html web/js/main.js laptop/install_all.sh laptop/models_nui.py laptop/run.sh studio/HANDOFF.md studio/check.py studio/server.py tools/setup_head.sh tools/build_greybox.py unreal/import_valley.py
+          git diff --cached --check
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Introduce Frame to World and refresh the project description"
+          git push origin HEAD:main
