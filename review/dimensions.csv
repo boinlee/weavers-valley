@@ -1,0 +1,42 @@
+﻿key,basis,door_ratio,value,unit,note
+door_height,anchor,1.000000,2.1,m,전체 스케일 기준점(D). 이 값만 바꾸면 basis=door 행이 전부 비례해서 바뀜
+door_width,door,0.476190,1.0,m,문 유효 폭(문틀 안쪽)
+door_frame_width,door,0.071429,0.15,m,문설주 폭
+door_leaf_thickness,door,0.028571,0.06,m,문짝 두께
+vestibule_height,door,1.238095,2.6,m,탑 문·발코니 개구부 높이
+alley_width,door,1.904762,4.0,m,마을 골목 실제 폭 (alley_min_width 이상이어야 함)
+house_width_nominal,door,3.333333,7.0,m,주택 정면 폭 기준값 (블록 길이에 맞춰 균등 분할)
+house_depth,door,3.333333,7.0,m,
+house_height,door,3.000000,6.3,m,처마 높이 = 3D
+roof_height,door,1.904762,4,m,
+belltower_size,door,1.666667,3.5,m,종탑 평면 한 변
+belltower_height,door,8.000000,16.8,m,= 8D. 구역 연결 공통 기준점
+village_length,door,23.809524,50.0,m,마을 남쪽 끝 ~ 강둑
+plaza_length,door,5.714286,12.0,m,광장 남북 길이 (폭 = 골목 + 주택 깊이 x2)
+promenade_length,door,2.380952,5.0,m,강변 산책로 남북 길이
+town_wall_height,door,1.428571,3.0,m,
+bridge_span,door,6.666667,14.0,m,강 폭 (강둑 ~ 강둑)
+bridge_deck_width,door,1.428571,3.0,m,원점은 상판 윗면 중앙
+bridge_deck_thickness,door,0.190476,0.4,m,
+bridge_bearing,door,0.476190,1.0,m,상판이 양쪽 강둑에 걸치는 길이
+water_level,door,-1.190476,-2.5,m,상판 윗면 기준 수면 높이 (음수 = 아래)
+ground_thickness,door,1.904762,4.0,m,지반 두께 (강둑 면 높이)
+forest_path_width,door,1.428571,3.0,m,숲길·계단 폭
+forest_ground_width,door,11.428571,24.0,m,숲 지면 폭 (양옆은 언덕 벽)
+forest_hill_height,door,1.904762,4.0,m,숲 양옆 언덕 벽 높이
+forest_ramp_rise,door,1.904762,4.0,m,다리 끝 ~ 계단 아래까지 오르는 높이
+stair_rise,door,0.571429,1.2,m,계단 총 높이 (단 수는 stair_riser_max로 계산)
+tower_plateau_depth,door,9.523810,20.0,m,탑 언덕 평지 남북 길이 (폭 = 숲 지면 폭)
+tower_radius,door,2.380952,5.0,m,
+tower_wall_thickness,door,0.238095,0.5,m,탑 벽 두께 (속이 빈 탑)
+tower_height,door,9.047619,19,m,문턱 ~ 지붕 시작
+tower_roof_height,door,3.809524,8,m,
+balcony_height,door,7.142857,15.0,m,문턱 기준 발코니 바닥 높이
+eye_height,human,,1.6,m,검증 카메라 높이 (사람 기준이라 D와 무관)
+rail_height,human,,1.1,m,다리·발코니·강변·계단 난간 공통
+stair_tread,human,,0.3,m,계단 디딤 깊이
+spiral_stair_width,human,,1.6,m,탑 내부 나선 계단 폭 (외부 동선 폭 기준과 별도)
+alley_min_width,limit,,2.5,m,VR 이동 여유 포함. 경로 전 구간 폭 검사 기준
+stair_riser_max,limit,,0.17,m,계단 단높이 상한 (연속 이동 멀미 방지)
+walk_slope_max,limit,,15,deg,보행 경사 상한. 초과 구간은 계단/완충 구간으로
+interior_min_width,limit,,1.2,m,탑 내부 최소 통로 폭

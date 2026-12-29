@@ -1,0 +1,13 @@
+예제 영상과 출처
+
+라마_산책.mp4       Caminandes 2: Gran Dillama   © Blender Foundation   CC BY 4.0   https://studio.blender.org/projects/caminandes-2/
+라마_얼음.mp4       Caminandes 3: Llamigos       © Blender Foundation   CC BY 4.0   https://studio.blender.org/projects/caminandes-3/
+강아지_한바퀴.mp4   The Daily Dweebs             © Blender Animation Studio   CC BY 4.0   https://studio.blender.org/projects/dailydweebs/
+큰닭.mp4            The Daily Dweebs             © Blender Animation Studio   CC BY 4.0
+하얀닭.mp4          The Daily Dweebs             © Blender Animation Studio   CC BY 4.0
+토끼_사과.mp4       Big Buck Bunny               © Blender Foundation   CC BY 3.0   https://peach.blender.org/
+새_가지.mp4         Big Buck Bunny               © Blender Foundation   CC BY 3.0
+물고기.mp4          직접 만든 영상 (이 프로젝트)
+
+CC BY 영상은 출처를 적으면 자유롭게 쓰고 바꿀 수 있습니다. 위 영상들은 원본에서 한 장면씩 잘라 냈습니다.
+아기펭귄_사진.jpg    Caminandes 3: Llamigos  © Blender Foundation (CC BY 4.0)  한 장면을 잘라 옆에 있던 라마를 지운 사진

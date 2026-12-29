@@ -1,0 +1,11 @@
+[
+ {"file": "films/llama.mp4", "title": "라마 산책", "credit": "Caminandes 2: Gran Dillama © Blender Foundation (CC BY 4.0)"},
+ {"file": "films/penguin.jpg", "title": "아기 펭귄 (사진)", "credit": "Caminandes 3: Llamigos © Blender Foundation (CC BY 4.0), 한 장면을 잘라 손봄"},
+ {"file": "films/dog.mp4", "title": "한 바퀴 도는 강아지", "credit": "The Daily Dweebs © Blender Animation Studio (CC BY 4.0)"},
+ {"file": "films/hen.mp4", "title": "큰 닭", "credit": "The Daily Dweebs © Blender Animation Studio (CC BY 4.0)"},
+ {"file": "films/ice.mp4", "title": "얼음 위의 라마", "credit": "Caminandes 3: Llamigos © Blender Foundation (CC BY 4.0)"},
+ {"file": "films/chick.mp4", "title": "하얀 닭", "credit": "The Daily Dweebs © Blender Animation Studio (CC BY 4.0)"},
+ {"file": "films/bird.mp4", "title": "가지 위의 새", "credit": "Big Buck Bunny © Blender Foundation (CC BY 3.0)"},
+ {"file": "films/rabbit.mp4", "title": "사과를 줍는 토끼", "credit": "Big Buck Bunny © Blender Foundation (CC BY 3.0)"},
+ {"file": "films/fish.mp4", "title": "산호초 물고기", "credit": ""}
+]

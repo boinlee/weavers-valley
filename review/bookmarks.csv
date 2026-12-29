@@ -1,0 +1,10 @@
+﻿name,blender_x_m,blender_y_m,blender_z_m,blender_rot_x_deg,blender_rot_y_deg,blender_rot_z_deg,lens_mm,unreal_location_cm,unreal_rotation,note
+CAM_01_VillageGate,0.000,-56.500,1.600,90.00,-0.00,0.00,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_02_Plaza_TowerView,0.000,-38.700,1.600,99.20,-0.00,-3.85,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_03_BridgeCenter,0.000,0.000,1.600,93.12,-0.00,0.00,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_04_ForestBend,7.000,35.000,4.200,97.63,-0.00,0.00,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_05_StairFoot,7.000,48.000,5.600,95.87,-0.00,0.00,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_07_TopRoom,8.200,62.800,21.800,82.93,-0.00,18.06,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_08_Balcony,7.000,59.543,21.800,70.02,-0.00,173.29,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_06_TowerDoor,6.500,57.943,6.800,82.40,-0.00,-11.31,16.0,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입
+CAM_MAP_Top,7.000,7.200,120.000,0.00,0.00,90.00,ortho,,,Unreal 값은 axis-test.md 결과(축 매핑) 확정 후 기입

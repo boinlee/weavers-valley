@@ -1,0 +1,1 @@
+{"name":"weavers-valley-tools","private":true,"type":"module","dependencies":{"@gltf-transform/core":"^4.0.0","@gltf-transform/extensions":"^4.0.0","@gltf-transform/functions":"^4.0.0","meshoptimizer":"^1.0.0"}}

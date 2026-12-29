@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+node_modules/
+.venv/
+.DS_Store
+# Blender의 자동 백업
+*.blend1
+# tools/make_setup.sh로 만드는 설치 파일 (약 64 MB)
+/setup_studio*.sh
