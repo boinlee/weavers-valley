@@ -1,5 +1,5 @@
 """NUI가 쓰는 모델 파일을 하나씩 지문(sha256)으로 대조하고, 없거나 깨진 것만 다시 받는다.
-   python models_nui.py <NUI폴더> [sharp | paint | rest]     sharp: 직조공의 계곡에 꼭 필요한 것만, paint: 화면 밖 풍경을 그리는 모델(NUI의 Stable Diffusion 부품과, NUI 옆 models/paint에 받는 것), rest: NUI를 따로 켤 때만 쓰는 나머지
+   python models_nui.py <NUI폴더> [sharp | paint | rest]     sharp: Frame to World에 꼭 필요한 것만, paint: 화면 밖 풍경을 그리는 모델(NUI의 Stable Diffusion 부품과, NUI 옆 models/paint에 받는 것), rest: NUI를 따로 켤 때만 쓰는 나머지
 huggingface_hub를 쓰지 않는다: 그 프로그램은 받은 기록이 깨지면 멈추고, 서버에 연결이 안 되면 깨진 파일도 그대로 통과시킨다."""
 import hashlib, os, shutil, sys, time, urllib.error, urllib.request
 from pathlib import Path

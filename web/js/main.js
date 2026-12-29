@@ -232,5 +232,5 @@ function frame(now) {
     for (const b of document.querySelectorAll('.turns button')) b.onclick = () => { const r = b.closest('.films').querySelector('.row'); r.scrollBy({ left: b.dataset.go * r.clientWidth * .8, behavior: reduced ? 'auto' : 'smooth' }); };
     check.init({ S, start, studio, examples, renderer, scene, camera, inside: () => S.photo?.id, leave: () => leavePhoto(false), pause: on => { S.paused = on; S.keys.clear(); } }).catch(e => { console.error(e); ui.toast('자동 시험을 시작하지 못했어요. ' + e.message); });
     window.valley = { THREE, S, L, world, col, walker, story, actors, app, xr, door, step, common, place, start, studio, examples, check, enterWorld, interact, target, b2t, evening }; // for tests and tinkering in the console
-  } catch (e) { console.error(e); fail(location.protocol === 'file:' ? '파일을 직접 열면 브라우저가 3D 데이터를 막습니다.\n앱 메뉴의 직조공의 계곡으로 여세요.' : '월드를 불러오지 못했어요.\n새로고침해 보세요. (' + e.message + ')'); }
+  } catch (e) { console.error(e); fail(location.protocol === 'file:' ? '파일을 직접 열면 브라우저가 3D 데이터를 막습니다.\n앱 메뉴에서 Frame to World를 실행하세요.' : '월드를 불러오지 못했어요.\n새로고침해 보세요. (' + e.message + ')'); }
 })();

@@ -1,4 +1,4 @@
-"""Weaver's Valley greybox builder (design v2, step 0 + step 1).
+"""Frame to World greybox builder (design v2, step 0 + step 1).
 
 Run with Blender:
     blender -b -P tools/build_greybox.py

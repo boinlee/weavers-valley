@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""직조공의 계곡 스튜디오: 월드 + 영상 -> 세계 만들기를 한곳에서.
+"""Frame to World 스튜디오: 월드 + 영상 -> 세계 만들기를 한곳에서.
    python3 studio/server.py [포트] [--check]      (표준 라이브러리만 사용. 이 컴퓨터에서만 접속된다. --check: 켜자마자 자동 시험, check.py)"""
 import http.server, json, os, re, shutil, signal, subprocess, sys, threading, time, uuid
 from pathlib import Path
@@ -32,7 +32,7 @@ class Awake:
     """만드는 동안 노트북이 절전으로 들어가지 않게 한다 (절전이 되면 그래픽카드 계산이 깨진다)"""
     def __enter__(self):
         self.ps = []; hold = [*bound("TERM"), "sleep", "infinity"]
-        for c in (["systemd-inhibit", "--what=idle:sleep", "--who=직조공의 계곡", "--why=영상으로 세계를 만드는 중", "--mode=block", *hold], ["gnome-session-inhibit", "--inhibit", "suspend", "--reason", "영상으로 세계를 만드는 중", *hold]):
+        for c in (["systemd-inhibit", "--what=idle:sleep", "--who=Frame to World", "--why=영상으로 세계를 만드는 중", "--mode=block", *hold], ["gnome-session-inhibit", "--inhibit", "suspend", "--reason", "영상으로 세계를 만드는 중", *hold]):
             if shutil.which(c[0]):
                 try: self.ps.append(subprocess.Popen([*bound("TERM"), *c], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True))
                 except OSError: pass
@@ -372,7 +372,7 @@ if __name__ == "__main__":
     port = next((int(a) for a in sys.argv[1:] if a.isdigit()), 8080); Handler.studio = Studio(); Handler.check = Check(Handler.studio, WEB, AI); Handler.check.url = f"http://localhost:{port}/?check"
     try: srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     except OSError: sys.exit(f"{port}번 포트를 다른 프로그램이 쓰고 있어요. 이미 켜져 있다면 http://localhost:{port} 을 여세요.")
-    print(f"직조공의 계곡 스튜디오: http://localhost:{port}   (끄려면 Ctrl+C)", flush=True)
+    print(f"Frame to World 스튜디오: http://localhost:{port}   (끄려면 Ctrl+C)", flush=True)
     m = Handler.studio.missing()
     if m: print("영상으로 세계 만들기는 아직 쓸 수 없어요. 없는 것:", ", ".join(m))
     if "--check" in sys.argv: Handler.check.begin()

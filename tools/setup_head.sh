@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 직조공의 계곡 스튜디오 설치와 수리, 실행까지 한 번에:   bash setup_studio9.sh
+# Frame to World 스튜디오 설치와 수리, 실행까지 한 번에:   bash setup_studio9.sh
 # 여러 번 실행해도 괜찮다. 만든 세계와 넣어 둔 캐릭터는 지우지 않는다. 끝나면 예시 영상들로 자동 시험을 한다 (화면에서 그만둘 수 있다).
 set -uo pipefail
 AI="${VALLEY_AI:-$HOME/valley-ai}"; T="$AI/tools"; LOG="$AI/setup.log"; mkdir -p "$AI/models" "$T/bin"; ME="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
@@ -20,7 +20,7 @@ P=""; for d in "$HOME/Downloads/weavers-greybox" "$HOME/다운로드/weavers-gre
 mkdir -p "$P"; KEEP="$(mktemp)"; [ -f "$P/web/assets/actors/actors.json" ] && cp "$P/web/assets/actors/actors.json" "$KEEP"
 sed '1,/^__PAYLOAD__$/d' "$ME" | base64 -d | tar -xz -C "$P" --no-same-owner || stop "파일을 풀지 못했습니다. 다시 내려받아 주세요"
 [ -s "$KEEP" ] && cp "$KEEP" "$P/web/assets/actors/actors.json"; rm -f "$KEEP"; echo "$P"
-if [ ! -e "$P/CLAUDE.md" ] || head -1 "$P/CLAUDE.md" | grep -q "^# 직조공의 계곡: 이어서 일하는 Claude에게"; then cp "$P/studio/HANDOFF.md" "$P/CLAUDE.md"; fi      # 노트북에서 Claude Code를 켜면 읽는 안내. 직접 쓴 파일이 있으면 건드리지 않는다
+if [ ! -e "$P/CLAUDE.md" ] || head -1 "$P/CLAUDE.md" | grep -Eq "^# (Frame to World|직조공의 계곡): 이어서 일하는 Claude에게"; then cp "$P/studio/HANDOFF.md" "$P/CLAUDE.md"; fi      # 노트북에서 Claude Code를 켜면 읽는 안내. 직접 쓴 파일이 있으면 건드리지 않는다
 
 say "2/6 켜져 있는 것 끄기 (그래픽 메모리 비우기)" "끄기"
 U="$(id -u)"; OLD=('uvicorn backend\.main:app' 'studio/server\.py' 'weavers-greybox/serve\.py' 'python.* [^ ]*studio/(step[1-5]_[a-z]+|look)\.py')      # 마지막 것: 예전 버전이 꺼진 뒤에도 남아 있던 계산
@@ -52,8 +52,8 @@ done
 say "6/6 앱 메뉴에 넣기"
 D="$HOME/.local/share/applications"; mkdir -p "$D"
 printf '#!/usr/bin/env bash\n# 그냥 켜기, 또는 --check 를 붙여 자동 시험\nexport VALLEY_AI=%q\n(sleep 2; xdg-open "http://localhost:8080/$([ "${1:-}" = --check ] && echo "?check")") >/dev/null 2>&1 &\nexec python3 %q "$@"\n' "$AI" "$P/studio/server.py" > "$T/bin/weavers-valley.sh"
-printf '[Desktop Entry]\nType=Application\nName=직조공의 계곡\nExec=bash "%s"\nTerminal=true\nCategories=Graphics;\n' "$T/bin/weavers-valley.sh" > "$D/weavers-valley.desktop"
-printf '[Desktop Entry]\nType=Application\nName=직조공의 계곡 자동 시험\nExec=bash "%s" --check\nTerminal=true\nCategories=Graphics;\n' "$T/bin/weavers-valley.sh" > "$D/weavers-valley-check.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Frame to World\nExec=bash "%s"\nTerminal=true\nCategories=Graphics;\n' "$T/bin/weavers-valley.sh" > "$D/weavers-valley.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Frame to World 자동 시험\nExec=bash "%s" --check\nTerminal=true\nCategories=Graphics;\n' "$T/bin/weavers-valley.sh" > "$D/weavers-valley-check.desktop"
 beat off; [ -n "${NO_LAUNCH:-}" ] && { echo "준비 완료"; exit 0; }
 
 say "준비 완료. 이제 예시 영상을 처음부터 끝까지 만들어 보면서 오류와 시간을 잽니다"; beat off

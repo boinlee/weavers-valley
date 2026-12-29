@@ -104,7 +104,7 @@ class Check:
             for x in r["steps"]: k = "scene" if x["name"] == "mend" else x["name"]; t[k] = t.get(k, 0) + x.get("secs", 0)      # 가려진 곳 채우기는 배경에 더한다
             p = r["page"] or {}; word = {"ready": "정상", "failed": "오류", "stopped": "멈춤", "gone": "지워짐"}.get(r["status"], "만드는 중"); word = "화면 오류" if word == "정상" and p.get("errors") else "일부 대신함" if word == "정상" and r.get("tail") else word
             T.append([r["name"], *[clock(t[k]) if k in t else "-" for k, _ in STEPS], clock(r["secs"]) if r["secs"] else "-", f"{r['vram']} MiB" if r["vram"] else "-", f"{p['load']:.1f}초" if p.get("load") else "-", f"{p['fps']:.0f} FPS" if p.get("fps") else "-", word])
-        n = [max(wide(r[i]) for r in T) for i in range(len(head))]; L = ["직조공의 계곡 자동 시험  " + time.strftime("%Y-%m-%d %H:%M", time.localtime(st["started"])), st["gpu"] or "그래픽카드를 찾지 못했습니다", ""]
+        n = [max(wide(r[i]) for r in T) for i in range(len(head))]; L = ["Frame to World 자동 시험  " + time.strftime("%Y-%m-%d %H:%M", time.localtime(st["started"])), st["gpu"] or "그래픽카드를 찾지 못했습니다", ""]
         L += ["  ".join([r[0] + " " * (n[0] - wide(r[0]))] + [pad(c, w) for c, w in zip(r[1:], n[1:])]) for r in T] + [""]; bad = 0
         for r in R:
             if r["status"] == "failed": bad += 1; L += [f"[오류] {r['name']}: {r['error']}", *["    " + x for x in r["tail"]], ""]

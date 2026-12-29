@@ -64,11 +64,11 @@ fi
 # 앱 메뉴에서 이름으로 실행
 A="$HOME/.local/share/applications"; mkdir -p "$A"
 launcher() { printf '[Desktop Entry]\nType=Application\nName=%s\nExec=bash "%s"\nTerminal=true\nCategories=Graphics;\n' "$2" "$T/bin/$1.sh" > "$A/$1.desktop"; }
-printf '#!/usr/bin/env bash\n(sleep 1; xdg-open http://localhost:8080) &\nexec python3 %q\n' "$P/studio/server.py" > "$T/bin/weavers-valley.sh"; launcher weavers-valley "직조공의 계곡"
+printf '#!/usr/bin/env bash\n(sleep 1; xdg-open http://localhost:8080) &\nexec python3 %q\n' "$P/studio/server.py" > "$T/bin/weavers-valley.sh"; launcher weavers-valley "Frame to World"
 if [ "$R_NUI" = 완료 ]; then printf '#!/usr/bin/env bash\nexport PATH=%q:"$PATH" VALLEY_AI=%q\n(sleep 12; xdg-open http://127.0.0.1:8000) &\nexec bash %q nui\n' "$T/node/bin" "$AI" "$P/laptop/run.sh" > "$T/bin/nui-studio.sh"; launcher nui-studio "NUI 스튜디오"; fi
 
 say "결과"
 echo "  NUI 설치:          $R_NUI"; echo "  ActionMeshV2 설치: $R_AM"; echo "  움직이는 예제:     $R_EX"
 [ -f "$AI/measurements.csv" ] && { echo; cat "$AI/measurements.csv"; }
-echo; echo "앱 메뉴에서 '직조공의 계곡'$([ "$R_NUI" = 완료 ] && echo " 또는 'NUI 스튜디오'")를 검색해 실행하세요."
+echo; echo "앱 메뉴에서 'Frame to World'$([ "$R_NUI" = 완료 ] && echo " 또는 'NUI 스튜디오'")를 검색해 실행하세요."
 [ "$R_NUI$R_AM$R_EX" = 완료완료완료 ] || stop "완료되지 않은 항목이 있습니다"

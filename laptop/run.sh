@@ -82,7 +82,7 @@ nui-install)
   ;;
 nui)
   cd "$AI/NUI-Spatial-Studio" 2>/dev/null || die "먼저 ./run.sh nui-install"
-  if [ ! -f checkpoints/.valley-checked ]; then      # 처음 한 번만: 깨지거나 없는 모델을 찾아 다시 받는다 (직조공의 계곡 설치는 SHARP만 확인한다)
+  if [ ! -f checkpoints/.valley-checked ]; then      # 처음 한 번만: 깨지거나 없는 모델을 찾아 다시 받는다 (Frame to World 설치는 SHARP만 확인한다)
     say "모델 파일을 확인합니다 (처음 한 번만)"; .venv/bin/python -u "$HERE/models_nui.py" "$PWD" && touch checkpoints/.valley-checked || die "모델을 준비하지 못했습니다. 바로 위 줄이 이유입니다"
   fi
   say "http://127.0.0.1:8000 을 여세요. 끝내려면 Ctrl+C. 결과는 $PWD/runs 에 저장됩니다."
