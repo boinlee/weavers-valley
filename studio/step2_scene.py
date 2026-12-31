@@ -31,6 +31,9 @@ say("배경을 3D 공간으로 펼치고 있어요"); sharp(J / "plate_full.png"
 try:
     import clean; clean.main(J / "scene/scene.ply")
 except Exception: traceback.print_exc()          # 다듬기는 덤이라, 실패해도 세계는 그대로 만든다
+import multiview
+if (J / "views.npz").exists(): say("다른 시점과 맞는 배경의 깊이를 보정하고 있어요")
+multiview.run(J)
 T = json.loads((J / "track.json").read_text()) if (J / "track.json").exists() else {}
 if T.get("kind") == "land": (J / "place.json").write_text(json.dumps(dict(depth=json.loads((J / "scene/camera.json").read_text())["median_depth"] * .6))); say("공간이 준비됐어요"); sys.exit()      # 주인공이 없는 배경
 say("주인공까지의 거리를 재고 있어요"); place = {}

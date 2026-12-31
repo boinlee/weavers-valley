@@ -47,6 +47,10 @@ for q, (tx, ty) in (("BIG MOVIE TITLE", (380, 200)), ("a film by nobody", (400, 
 none = np.zeros((1024, 1024), np.float32); Eye.sure = True; a, b = P.wipe(Eye(), word, none), P.wipe(Eye(), word, none + 1); Eye.sure = False; c = P.wipe(Eye(), word, none); print("글자 줄", len(P.letters(word)), "지운 뒤 남은 차이", int(np.abs(a.astype(int) - sky).max()), "빈 하늘에서 찾은 것", len(P.letters(sky))); assert len(P.letters(word)) == 2 and np.abs(a.astype(int) - sky).max() < 12 and (b == word).all() and (c == word).all() and not P.letters(sky)
 
 
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["PAINT_TRIES"] = "1"
+(J / "unet").mkdir()
+(J / "unet/diffusion_pytorch_model.fp16.safetensors").touch()
 P.Painter, P.Eye = Painter, Eye; sys.argv = ["x", str(J), str(J), str(J)]; P.main(); tries = {i: [n for j, n in Painter.log if j == i] for i in range(6)}; print("방향마다 그린 횟수", {i: len(n) for i, n in tries.items()})
 R = json.loads((J / "around/paint.json").read_text()); assert R["painted"] and len(tries[0]) == 1 and len(tries[1]) == 2 and len(tries[2]) == 3 and len(tries[3]) == 2 and len(tries[4]) == 2 and R["views"][5].get("skipped"), (R, tries); p = cv2.imread(str(J / "around/pano.png")); assert p.shape == (2048, 4096, 3) and (J / "around/know.png").exists()
 c = p[800:1200].astype(np.float32); d = np.abs(np.diff(np.concatenate([c, c[:, :1]], 1), axis=1)).max(-1).mean(0); print("한 바퀴에서 가장 큰 세로 이음매", round(float(d.max()), 1)); assert d.max() < 40, (int(d.argmax()), d.max())

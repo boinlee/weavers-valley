@@ -1,41 +1,190 @@
-// Finished worlds that come with the program: films a few seconds long, already turned into places by studio/. No server, no waiting.
-// They appear as playing pictures on the title page and in the dialog; one tap opens the place. #reef in the address does the same.
+// The title plays just the selected clip. Only the collision shell and the
+// foreground are required to walk. Characters and distant splats stream in.
 import { gltf } from './world.js';
 import { opened, folded } from './around.js';
 import { splatActor } from './splathero.js';
+import { $, icon, label } from './ui.js';
 
-const bytes = s => { if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s); const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < u.length; i++) u[i] = t.charCodeAt(i); return u; };
-const GZ = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255];      // the packer leaves this fixed gzip header out
-async function grab(url, tick) { // a JSON file, telling how much of it has arrived
-  const r = await fetch(url); if (!r.ok) throw new Error('예시 파일을 받지 못했어요. 새로고침해 보세요.');
-  const R = r.body.getReader(), parts = []; for (let n = 0; ;) { const { done, value } = await R.read(); if (done) break; parts.push(value); tick(n += value.length); }
-  return JSON.parse(await new Blob(parts).text());
+const notes = {
+  llama: '안데스의 푸른 산맥을 따라 라마와 함께 걸어 보세요.',
+  penguin: '하얀 눈밭에 첫발을 내디딘 아기 펭귄을 만나요.',
+  dog: '햇살이 비치는 마당에서 강아지의 하루를 따라가요.',
+  hen: '울타리 너머로 고개를 내민 커다란 닭을 찾아보세요.',
+  chick: '노을빛이 내려앉은 마당을 천천히 한 바퀴 돌아요.',
+  ice: '얼어붙은 호수 위, 라마가 바라보는 곳으로 걸어가요.',
+  rabbit: '숲속에서 빨간 사과를 발견한 토끼를 만나 보세요.',
+  bird: '가지에 앉은 작은 새의 눈높이에서 숲을 둘러봐요.',
+  reef: '알록달록한 산호 사이로 물고기를 따라 헤엄쳐 보세요.'
+};
+const number = n => String(n).padStart(2, '0');
+const bytes = s => Uint8Array.fromBase64 ? Uint8Array.fromBase64(s) : Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const file = (j, name) => new File([new Uint8Array([31,139,8,0,0,0,0,0,2,255]), bytes(j.spz)], name + '.spz');
+
+async function grab(url, signal, tick) {
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw new Error('예시 파일을 받지 못했어요.');
+  if (!tick || !r.body) return r.json();
+  const reader = r.body.getReader(), chunks = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    tick(n += value.length, Number(r.headers.get('Content-Length')));
+  }
+  return JSON.parse(await new Blob(chunks).text());
 }
 
 export class Examples {
-  constructor(app) { this.app = app; this.list = []; this.cards = []; }
+  constructor(app) {
+    this.app = app;
+    this.list = [];
+    this.cards = [];
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData;
+  }
 
-  async init(...places) {
-    try { this.list = await fetch('examples/index.json').then(r => r.ok ? r.json() : []); } catch { this.list = []; }
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && !calm) e.target.play().catch(() => { }); else e.target.pause(); }));
-    for (const el of places) {
-      el.hidden = !this.list.length; const row = el.querySelector('.row');
-      row.replaceChildren(...this.list.map(x => {
-        const b = document.createElement('button'), v = document.createElement('video'), t = document.createElement('b'), s = document.createElement('span'), f = document.createElement('i'); b.className = 'film'; b.dataset.id = x.id;
-        Object.assign(v, { muted: true, loop: true, playsInline: true, preload: 'metadata', poster: `examples/${x.id}/poster.jpg` }); if (!x.still) v.src = `examples/${x.id}/film.mp4`; t.textContent = x.title; s.textContent = '들어가기'; f.className = 'fill'; b.append(v, t, s, f); b.onclick = () => this.enter(x); if (el === places[0] && x.around) { b.onpointerenter = e => { if (e.pointerType === 'mouse') this.app.peek(x); }; b.onpointerleave = b.onblur = () => this.app.peek(null); b.onfocus = () => { if (b.matches(':focus-visible')) this.app.peek(x); }; } eye.observe(v); this.cards.push([x.id, b, s, f]); return b;
+  async init(home, studio) {
+    try { this.list = await fetch('examples/index.json').then(r => r.ok ? r.json() : []); }
+    catch { this.list = []; }
+    if (!this.list.length) {
+      $('featureTitle').textContent = 'Frame to World';
+      $('featureDesc').textContent = '마을을 산책하거나 내 영상으로 세계를 만들어 보세요.';
+      $('walk').hidden = $('playPreview').hidden = true;
+      return () => {};
+    }
+    for (const el of [home, studio]) {
+      el.hidden = false;
+      el.querySelector('.row').replaceChildren(...this.list.map((x, i) => {
+        const b = document.createElement('button'), pic = new Image(), title = document.createElement('b');
+        b.className = 'film';
+        b.dataset.id = x.id;
+        b.setAttribute('aria-label', x.title + ' 들어가기');
+        pic.src = 'examples/' + x.id + '/poster.jpg';
+        pic.alt = '';
+        pic.loading = 'lazy';
+        title.textContent = x.title;
+        const tag = document.createElement('span'), fill = document.createElement('i');
+        fill.className = 'fill';
+        b.append(pic, title, tag, fill);
+        if (el === home) {
+          tag.textContent = number(i + 1);
+          tag.className = 'number';
+          const media = icon(x.still ? 'land' : 'film');
+          media.classList.add('media');
+          b.append(media);
+          b.onpointerenter = e => {
+            if (e.pointerType === 'mouse') this.hover = setTimeout(() => this.select(i), 180);
+          };
+          b.onpointerleave = () => clearTimeout(this.hover);
+          b.onfocus = () => { if (b.matches(':focus-visible')) this.select(i); };
+          this.cards.push(b);
+        } else tag.textContent = '들어가기';
+        b.onclick = () => { clearTimeout(this.hover); this.select(i); this.enter(x); };
+        return b;
       }));
     }
-    const go = () => { const x = this.list.find(x => '#' + x.id === location.hash); if (x) this.enter(x); }; addEventListener('hashchange', go); return go;
+    $('count').textContent = number(this.list.length);
+    $('playPreview').onclick = () => { this.calm = !this.calm; this.play(); };
+    $('walk').onclick = () => this.enter(this.list[this.index]);
+    for (const b of home.querySelectorAll('[data-go]')) b.onclick = () => this.shift(+b.dataset.go);
+    this.select(0);
+    const go = () => {
+      const i = this.list.findIndex(x => '#' + x.id === location.hash);
+      if (i >= 0) { this.select(i); this.enter(this.list[i]); }
+    };
+    addEventListener('hashchange', go);
+    return go;
   }
-  say(id, text, on, part = 0) { for (const [i, b, s, f] of this.cards) { b.disabled = on; if (i === id) { s.textContent = text; f.style.width = part + '%'; b.classList.toggle('on', on); } } }
+
+  shift(dir) {
+    this.select((this.index + dir + this.list.length) % this.list.length);
+    this.cards[this.index].scrollIntoView({block: 'nearest', inline: 'nearest', behavior: this.calm ? 'auto' : 'smooth'});
+  }
+
+  select(i) {
+    if (i === this.index) return;
+    clearTimeout(this.hover);
+    this.index = i;
+    const x = this.list[i], video = $('preview');
+    this.cards.forEach((b, k) => {
+      b.classList.toggle('near', k === i);
+      b.setAttribute('aria-current', k === i ? 'true' : 'false');
+    });
+    $('featureTitle').textContent = x.title;
+    $('featureDesc').textContent = notes[x.id] || '한 걸음 옮길 때마다 달라지는 풍경을 만나 보세요.';
+    $('edition').textContent = 'WORLD ' + number(i + 1);
+    $('playPreview').hidden = x.still;
+    video.pause();
+    video.removeAttribute('src');
+    video.poster = x.still && x.id === 'penguin' ? 'films/penguin.jpg' : 'examples/' + x.id + '/poster.jpg';
+    video.style.objectPosition = ({penguin:'30%', ice:'34%', reef:'32%', chick:'24%'})[x.id] || '50% 42%';
+    video.load();
+    this.play();
+  }
+
+  play() {
+    const v = $('preview'), x = this.list[this.index];
+    if (!x || x.still) return;
+    if (!this.calm && !$('title').hidden && !$('studio').open) {
+      if (!v.hasAttribute('src')) v.src = 'examples/' + x.id + '/film.mp4';
+      v.play().catch(() => {});
+    } else v.pause();
+    label('playPreview', this.calm ? '미리보기 재생' : '미리보기 멈추기', this.calm ? 'play' : 'pause');
+  }
+
+  // Prepare a neighbouring place without changing the active walk or its UI.
+  async prepare(x, signal, progress) {
+    const dir = 'examples/' + x.id + '/';
+    const get = (name, tick) => grab(dir + name + '.json', signal, tick);
+    const metadata = get('info');
+    const shell = metadata.then(async info => {
+      if (x.around) {
+        try { return await opened(await get('around'), dir + 'pano.jpg', info.grow); }
+        catch (e) { signal.throwIfAborted(); console.warn('around', e); }
+      }
+      return folded(dir + 'dome.jpg', x.fov, info.grow);
+    });
+    const [info, around, place] = await Promise.all([metadata, shell, get('scene', progress)]);
+    const film = { src: dir + (info.still ? 'poster.jpg' : 'film.mp4'), still: info.still,
+      credit: info.credit, from: info.film?.[0] || 0, secs: info.film?.[1] || 0, timed: !!info.filmTimed };
+    return { id:'ex-' + x.id, ply:file(place, 'scene'), info, around, baked:info, film, signal, extras() {
+      const actor = info.actor && get('hero').then(j => j.glb ? gltf.parseAsync(bytes(j.glb).buffer, '') : splatActor(j));
+      const ring = x.ring && get('ring').then(j => file(j, 'ring'));
+      return {actor, ring};
+    }};
+  }
 
   async enter(x) {
-    if (this.busy || this.app.inside() === 'ex-' + x.id) return; this.busy = true; const dir = `examples/${x.id}/`, got = {}, tick = k => n => { got[k] = n; const p = Math.min(99, Math.round(100 * Object.values(got).reduce((a, b) => a + b, 0) / x.bytes)); this.say(x.id, `여는 중 ${p}%`, true, p); this.app.loading(`"${x.title}" 세계를 여는 중 ${p}%`); }; tick('info')(0);
+    const id = 'ex-' + x.id;
+    if (this.app.inside() === id || this.request?.id === id) return;
+    clearTimeout(this.hover);
+    const request = this.app.begin(id);
+    const {signal} = request;
+    this.request = request;
+    this.busy = true;
+    const card = this.cards[this.list.indexOf(x)];
+    let last = -1;
+    const progress = (n, total) => {
+      const percent = total ? Math.min(95, Math.floor(n / total * 95)) : 0;
+      if (percent === last || signal.aborted) return;
+      last = percent;
+      if (card) card.querySelector('.fill').style.width = percent + '%';
+      this.app.loading(x.title + ' · 공간 준비 중 ' + (percent ? percent + '%' : ''));
+    };
+    progress(0, 0);
     try {
-      const [info, place, hero, far, out] = await Promise.all([grab(dir + 'info.json', tick('info')), grab(dir + 'scene.json', tick('scene')), grab(dir + 'hero.json', tick('hero')), x.around ? grab(dir + 'around.json', tick('far')) : null, x.ring ? grab(dir + 'ring.json', tick('ring')) : null]);
-      const around = await (far ? opened(far, dir + 'pano.jpg', info.grow).catch(() => folded(dir + 'dome.jpg', x.fov, info.grow)) : folded(dir + 'dome.jpg', x.fov, info.grow)).catch(e => { console.warn('around', e); return null; });
-      const actor = hero.glb ? await gltf.parseAsync(bytes(hero.glb).buffer, '') : await splatActor(hero);
-      await this.app.enterWorld({ id: 'ex-' + x.id, ply: new File([new Uint8Array(GZ), bytes(place.spz)], 'scene.spz'), info, actor, around, ring: around && out && new File([new Uint8Array(GZ), bytes(out.spz)], 'ring.spz'), baked: info, film: info.still ? { still: true, src: dir + 'poster.jpg', credit: info.credit } : { src: dir + 'film.mp4', credit: info.credit, from: info.film?.[0] || 0, secs: info.film?.[1] || 0 } });
-    } catch (e) { console.error(e); this.app.toast(e.message || '이 세계를 열지 못했어요.'); } finally { this.busy = false; this.app.loading(''); this.say(x.id, '들어가기', false); }
+      const data = await this.prepare(x, signal, progress);
+      await this.app.ready;
+      if (signal.aborted) { data.around.userData.dispose(); return; }
+      const stage = this.app.enterWorld(data);
+      const {actor, ring} = data.extras();
+      await this.app.stream(request, stage, data.info, actor, ring);
+    } catch (e) {
+      if (!signal.aborted) { console.error(e); this.app.problem(e.message); }
+    } finally {
+      if (this.request === request) { this.busy = false; this.request = null; }
+      if (!signal.aborted) this.app.loading('');
+      if (card) card.querySelector('.fill').style.width = '0';
+    }
   }
 }

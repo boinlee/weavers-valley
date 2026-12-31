@@ -278,6 +278,9 @@ def main():
     near = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, near, 1); w /= w.sum(1, keepdims=True); err = max(np.sqrt(((skin(P[0], vn, vw, R, t, i) - P[i]) ** 2).sum(1).mean()) for i in range(T)); lap(f"뼈 {len(pick)}개, 움직임 오차 {err:.4f}")
     # ---- 3. 프레임마다 맞추고, 보이는 점의 색을 모은다
     fn = np.cross(P[0][F[:, 1]] - P[0][F[:, 0]], P[0][F[:, 2]] - P[0][F[:, 0]]); nrm = np.zeros_like(P[0]); [np.add.at(nrm, F[:, a], fn) for a in range(3)]; nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-9; nrm = nrm[j[:, 0]]; solid = al > .25; got, sum4, sure, nudge = np.zeros((len(X), 3)), np.zeros(len(X)), np.zeros(len(X)), []; pose0 = None; far = FAR; Z = 320; dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+    # A later colour fill must never paint over a source sample. Keep
+    # independent support per frame, before the surface flood or mirroring.
+    votes = np.zeros(len(X), dtype=np.uint16)
     for i in range(T):
         Y = skin(X, near, w, R, t, i) @ RV; a4 = crop[i]; am = a4[..., 3] > 127; ss = cv2.resize(am.astype(np.uint8), (N, N), interpolation=cv2.INTER_AREA) > 0; s1 = 1 / (1 - far * (Y[:, 2] - Y[:, 2].mean())); bu, bv = Y[:, 0] * k * s1, -Y[:, 1] * k * s1; pose0 = pose0 or [1., 0., 0.]; pts = np.where(solid)[0][::max(1, int(solid.sum() / 30000))]
         shape = lambda q: (fit["cx"] + bu * q[0] + q[1], fit["cy"] + bv * q[0] + q[2]); pose0, hit = climb(lambda q: iou(disc(*[c[pts] for c in shape(q)], N), ss), pose0, [.03, .02, .02], 4); nudge.append([round(float(c), 4) for c in pose0] + [round(float(hit), 3)]); uu, vv = shape(pose0); zz = Y[:, 2]
@@ -289,8 +292,11 @@ def main():
         face = np.einsum("nd,nd->n", np.einsum("nij,nj->ni", R[i][near[:, 0]], nrm) @ RV, np.tile([0, 0, 1.], (len(X), 1))); ok = see * (inside > .95)
         if i == 0:
             if not got_model: ok = (inside > .95) * np.where(see, 1, .8 * np.clip(1.4 - behind / .4, 0, 1))      # 모양 모델은 부리나 이마를 실제보다 내밀기도 한다. 바로 뒤에 있는 앞면(눈 등)에도 같은 자리의 색을 준다
-            g0 = np.clip((face - .08) / .22, 0, 1) * ok; c0 = c; rgb0 = rgb; rgb = rgb * (1 - g0[:, None]) + c * g0[:, None]; continue      # 점들이 나온 바로 그 장면: 조금이라도 보인 곳은 영상 그대로. 다음 장면부터는 이 색을 입힌 모습과 견준다
+            g0 = np.clip((face - .08) / .22, 0, 1) * ok
+            votes += (g0 > .5) & see
+            c0 = c; rgb0 = rgb; rgb = rgb * (1 - g0[:, None]) + c * g0[:, None]; continue      # 점들이 나온 바로 그 장면: 조금이라도 보인 곳은 영상 그대로. 다음 장면부터는 이 색을 입힌 모습과 견준다
         g1 = np.clip((face - .3) / .4, 0, 1) * ok * np.clip((hit - .6) / .25, 0, 1); b = near[:, 0]; both = g0 * g1; e = np.abs(c - c0).mean(1); E = (np.bincount(b, e * both, len(pick)) + 3 * (e * both).sum() / max(1, both.sum())) / (np.bincount(b, both, len(pick)) + 3); g1 = g1 * np.exp(-(E[b] / .1) ** 2)      # 뼈 둘레마다 첫 장면과 색이 맞는지: 눈을 감거나 어긋난 부위는 쓰지 않는다
+        votes += g1 > .5
         got += c * (g1 ** 4)[:, None]; sum4 += g1 ** 4; sure = np.maximum(sure, g1)      # 나머지 장면: 가장 똑바로 보인 순간들의 색을 주로
     rgb = rgb0; lap("모든 프레임에서 색을 모음"); more = sure * (1 - g0); conf = g0 + more; film = (c0 * g0[:, None] + got / np.maximum(sum4, 1e-9)[:, None] * more[:, None]) / np.maximum(conf, 1e-6)[:, None]; gap = np.where(conf[:, None] > .02, film - rgb, 0)
     m = len(P[0]); B = (G > 0).astype(float); L = diags(np.asarray(B.sum(1)).ravel()) - B
@@ -318,11 +324,25 @@ def main():
         rgb = np.clip((base * have[:, None] + full * (1 - have)[:, None]) * lit, 0, 1)
     lap(f"영상 색을 직접 받은 점 {100 * (conf > .5).mean():.0f}%, 겹침 {np.mean([n[3] for n in nudge]):.2f}")
     low, high = np.percentile(X[al > .3, 1], [.3, 99.7]); foot = X[(al > .3) & (X[:, 1] < low + .05 * (high - low))]; fx, fz = np.percentile(foot[:, 0], [8, 92]), np.percentile(foot[:, 2], [8, 92]); shade = dict(at=[round(float(c), 4) for c in (fx.mean(), np.percentile(X[al > .3, 1], .6), fz.mean())], r=[round(float(max(.06, np.ptp(c) / 2 + .05)), 4) for c in (fx, fz)])      # 그림자가 놓일 자리: 발이 디딘 넓이
-    save(J, X, rot, sc, rgb, al, near, w, R, t, json.loads((J / "track.json").read_text())["fps"] if alive else 12); nudge = nudge if alive else nudge * json.loads((J / "track.json").read_text())["frames"]; n = np.array(nudge); n[:, :3] = gaussian_filter1d(n[:, :3], 1.5, axis=0, mode="nearest"); nudge = n.round(4).tolist()      # 프레임마다 조금씩 떨리지 않게
-    (J / "dress.json").write_text(json.dumps(dict(nudge=nudge, bones=len(pick), error=float(err), seen=float((conf > .5).mean()), shade=shade))); print("::주인공에 영상의 색과 움직임을 입혔어요", flush=True)
+    save(J, X, rot, sc, rgb, al, near, w, R, t, json.loads((J / "track.json").read_text())["fps"] if alive else 12, evidence=(conf > .02, votes >= 2) if alive else None); nudge = nudge if alive else nudge * json.loads((J / "track.json").read_text())["frames"]; n = np.array(nudge); n[:, :3] = gaussian_filter1d(n[:, :3], 1.5, axis=0, mode="nearest"); nudge = n.round(4).tolist()      # 프레임마다 조금씩 떨리지 않게
+    dress = dict(nudge=nudge, bones=len(pick), error=float(err), seen=float((conf > .5).mean()), shade=shade)
+    if alive:
+        from eye_track import measure
+        track = json.loads((J / "track.json").read_text())
+        # Exclude synthetic padding from short clips and undo the reversal
+        # used by the motion solver before recording the eyelid timing.
+        count = track.get("frames", 0)
+        if track.get("kind") == "film" and 5 <= count <= len(crop):
+            eyes = measure(crop[:count])
+            if eyes:
+                if track.get("reverse"):
+                    eyes["open"].reverse()
+                dress["filmEyes"] = eyes
+    (J / "dress.json").write_text(json.dumps(dress))
+    print("::주인공에 영상의 색과 움직임을 입혔어요", flush=True)
 
 
-def save(J, X, rot, sc, rgb, al, near, w, R, t, fps):
+def save(J, X, rot, sc, rgb, al, near, w, R, t, fps, *, evidence=None):
     """앱이 읽는 파일 하나로. 점마다 24바이트: 위치 3x2, 크기 3, 회전 3+1, 색 3, 투명도, 뼈 4, 무게 3 (넷째는 나머지)"""
     lo, hi = X.min(0), X.max(0); key = ((X - lo) / (hi - lo) * 1023).astype(np.int64); m = np.zeros(len(X), np.int64)
     for b in range(10):
@@ -332,7 +352,14 @@ def save(J, X, rot, sc, rgb, al, near, w, R, t, fps):
     if json.loads((J / "track.json").read_text()).get("reverse") and (J / "anim/animated.glb").exists(): q, t = q[::-1].copy(), t[::-1]                  # 거꾸로 놓고 계산한 움직임을 원래 순서로 (step1_cut.py의 backwards)
     for i in range(1, T): q[i] *= np.where((q[i] * q[i - 1]).sum(-1, keepdims=True) < 0, -1, 1)
     parts = [pos.T.tobytes(), s8.T.tobytes(), r8.T.tobytes(), c8.T.tobytes(), a8.tobytes(), n8.T.tobytes(), w8.T.tobytes(), q.astype("<f4").tobytes(), t.astype("<f4").tobytes()]; z = gzip.compress(b"".join(parts), 9, mtime=0)
-    (J / "anim/hero.json").write_text(json.dumps(dict(v=1, count=len(X), bones=R.shape[1], frames=T, fps=fps, lo=[round(float(c), 6) for c in lo], hi=[round(float(c), 6) for c in hi], data=base64.b64encode(z[10:]).decode()))); lap(f"hero.json {(J / 'anim/hero.json').stat().st_size / 1e6:.1f} MB")
+    # The colour and skinning bytes keep their original layout. Apply
+    # exactly the same Morton order to these optional bit planes.
+    extra = {}
+    if evidence is not None:
+        bits = [base64.b64encode(np.packbits(mask[o], bitorder="little")).decode()
+                for mask in evidence]
+        extra["filmColor"] = dict(v=1, seen=bits[0], repeated=bits[1])
+    (J / "anim/hero.json").write_text(json.dumps(dict(**extra, v=1, count=len(X), bones=R.shape[1], frames=T, fps=fps, lo=[round(float(c), 6) for c in lo], hi=[round(float(c), 6) for c in hi], data=base64.b64encode(z[10:]).decode()))); lap(f"hero.json {(J / 'anim/hero.json').stat().st_size / 1e6:.1f} MB")
 
 
 main()

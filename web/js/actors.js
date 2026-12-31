@@ -83,8 +83,8 @@ export class Actors {
     holder.add(inner);
     for (const f of files) { const m = new SplatMesh({ fileBytes: new Uint8Array(await f.arrayBuffer()), fileName: f.name }); await m.initialized; m.visible = !frames.length; inner.add(m); frames.push(m); }
     const pts = []; let ahead = 0; const n = frames[0].packedSplats?.numSplats ?? frames[0].numSplats, every = Math.max(1, Math.floor(n / 20000));
-    frames[0].forEachSplat((i, c) => { if (i % every === 0) { pts.push([c.x, c.y, c.z]); if (c.z > 0) ahead++; } });
-    if (!pts.length) throw new Error('empty splat file');
+    if (!baked) frames[0].forEachSplat((i, c) => { if (i % every === 0) { pts.push([c.x, c.y, c.z]); if (c.z > 0) ahead++; } });
+    if (!n || (!baked && !pts.length)) throw new Error('empty splat file');
     const pct = (k, q) => { const v = pts.map(p => p[k]).sort((a, b) => a - b); return v[Math.floor((v.length - 1) * q)]; };
     const scenePly = !!baked || files.length === 1 && ahead > pts.length * .995 && pct(2, .5) > .3;
     holder.rotation.y = yaw;
@@ -95,14 +95,24 @@ export class Actors {
       holder.position.copy(at); const y = this.floorY(at); if (y !== null) holder.position.y = y;
     }
     const entry = { frames, fps }; this.scene.add(holder); this.splats.push(entry);
-    const dispose = () => { this.scene.remove(holder); this.splats = this.splats.filter(s => s !== entry); [...frames, ...more].forEach(m => m.dispose?.()); around?.userData.dispose(); };
+    let disposed = false, edits;
+    const addRing = async file => {
+      if (disposed) return;
+      const m = new SplatMesh({fileBytes: new Uint8Array(await file.arrayBuffer()), fileName: file.name});
+      try { await m.initialized; } catch (e) { m.dispose(); throw e; }
+      if (disposed) { m.dispose(); return; }
+      if (edits) m.edits = edits;
+      inner.add(m);
+      more.push(m);
+    };
+    const dispose = () => { disposed = true; this.scene.remove(holder); this.splats = this.splats.filter(s => s !== entry); [...frames, ...more].forEach(m => m.dispose?.()); around?.userData.dispose(); };
     // The shadow under a character: the ground of the place itself gets darker there, whatever its height and slope. Two soft rings, one inside the other.
     const spot = () => {
-      const rings = [[1.95, 1.2, .7], [1.15, .85, .55]].map(([k, soft, v]) => { const d = new SplatEditSdf({ type: 'ellipsoid' }); return { k, soft, v, d, e: new SplatEdit({ sdfs: [d] }) }; }); for (const m of [...frames, ...more]) m.edits = rings.map(x => x.e);
+      const rings = [[1.95, 1.2, .7], [1.15, .85, .55]].map(([k, soft, v]) => { const d = new SplatEditSdf({ type: 'ellipsoid' }); return { k, soft, v, d, e: new SplatEdit({ sdfs: [d] }) }; }); edits = rings.map(x => x.e); for (const m of [...frames, ...more]) m.edits = edits;
       return (p, turn, a, b, dark) => { around?.userData.shade(p, turn, a, b, dark); for (const { k, soft, v, d, e } of rings) { const x = a * k, z = b * k, y = (x + z) / 2; d.position.copy(p).addScalar(1e-4); d.rotation.y = turn; d.scale.set(x, y, z); d.color.setRGB(...[v, v, v * 1.03].map(c => 1 - (1 - c) * dark)); e.softEdge = soft * (x * x + y * y + z * z) / y; } };
     };
     const at_ = new THREE.Vector3(), room = scenePly && eye && around?.userData.room, wall = room ? (x, y, z) => room(around.worldToLocal(at_.set(x, y, z).add(holder.position))) : null;      // a step away from where the film was taken -> how much of it is free
-    return { holder, dispose, spot, wall, frames: frames.length, count: n, scene: scenePly && !!eye, depth: baked?.depth ?? pct(2, .5) * grow, near: baked?.near ?? pct(2, .15) * grow };
+    return { holder, dispose, addRing, spot, wall, frames: frames.length, count: n, scene: scenePly && !!eye, depth: baked?.depth ?? pct(2, .5) * grow, near: baked?.near ?? pct(2, .15) * grow };
   }
   tickSplats(t) { for (const s of this.splats) if (s.frames.length > 1) { const k = Math.floor(t * s.fps) % s.frames.length; s.frames.forEach((m, i) => { m.visible = i === k; }); } }
 }

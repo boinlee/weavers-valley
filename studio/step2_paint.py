@@ -202,6 +202,12 @@ def main():
     if o.behind: return behind(J, o.nui, o.models)
     out = J / "around"; out.mkdir(exist_ok=True); say("화면 밖 풍경을 준비하고 있어요")
     P, im, half = start(J); real = P.know.copy(); less = lambda a: cv2.resize(a, (P.w // 2, P.h // 2), interpolation=cv2.INTER_AREA); base = less(P.rgb); report = dict(half=half, views=[], painted=False); cv2.imwrite(str(out / "copy.jpg"), P.rgb, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    if not (o.models / "unet/diffusion_pytorch_model.fp16.safetensors").exists() and not os.environ.get("PAINT_KEEP"):
+        report["why"] = "그림 모델이 없어 원본 배경을 이어 붙였습니다."
+        cv2.imwrite(str(out / "pano.png"), P.rgb, [cv2.IMWRITE_PNG_COMPRESSION, 3])
+        (out / "paint.json").write_text(json.dumps(report, ensure_ascii=False))
+        print("!!" + report["why"], flush=True)
+        sys.exit(1)  # optional step, recorded in job.skip just like a failed paint
     try:
         import torch
         dev = "cuda" if torch.cuda.is_available() else "cpu"; torch.set_num_threads(max(1, os.cpu_count() or 4)); eye = None; d = dict(medium="a picture", place="the same place", ground="the same ground", above="the same sky", light="the same light")

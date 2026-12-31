@@ -90,10 +90,30 @@ def segment(path, t, L):
     """t초가 들어 있는, 컷이 바뀌지 않는 구간 (프레임 단위로 정확하게, 앞뒤 L초까지만)"""
     T, G = [], []
     for q, get in play(path, max(0., t - L - .7), t + L + .7):
-        if not T or q - T[-1] > 1 / 31: f = get(); T.append(q); G.append(small(f)) if f is not None else T.pop()
-    if len(G) < 2: raise Bad("고른 순간의 영상을 읽지 못했어요. 다른 장면을 골라 주세요.")
-    k, _ = cuts(G, 3); at = int(np.argmin(np.abs(np.array(T) - t))); a = max([0, *[i for i in k if i <= at]]); b = min([len(T), *[i for i in k if i > at]])
-    return T[a], T[b] if b < len(T) else T[-1] + 1 / 24, a > 0, b < len(T)
+        # Check every presentation time within this short window. Dropping
+        # alternating frames at 60 fps can assign a cut to the next place.
+        f = get()
+        if f is None:
+            continue
+        T.append(q)
+        stride = max(1, min(f.shape[0]//216, f.shape[1]//384))
+        G.append(small(f[::stride,::stride]))
+    if len(G) < 2:
+        raise Bad("고른 순간의 영상을 읽지 못했어요. 다른 장면을 골라 주세요.")
+    k, _ = cuts(G, 3)
+    at = max(0, int(np.searchsorted(T, t+1e-6, side='right'))-1)
+    a = max([0, *[i for i in k if i <= at]])
+    b = min([len(T), *[i for i in k if i > at]])
+    end = T[b] if b<len(T) else T[-1]+(T[-1]-T[-2])
+    return T[a], end, a>0, b<len(T)
+
+
+def source_window(times, first, stop, shot_end, offset, rate):
+    """Preserve the exclusive cut time even after actor subsampling."""
+    start=float(times[first])
+    end=float(times[stop]) if stop<len(times) else float(times[stop-1])+1/rate
+    end=min(end,shot_end)
+    return dict(start=round(start+offset,6), seconds=round(end-start,6), timed=True)
 
 
 def read(path, a, b):
@@ -423,7 +443,7 @@ def follow(video, sam, t, clicks, auto, lines=None):
         if not g and s is not None: runs.append((s, i)); s = None
     s, e = max(runs, key=lambda r: (r[1] - r[0]) * (2 if clicks and r[0] <= k < r[1] else 1))      # 누른 순간이 들어 있는 쪽을 먼저
     if e - s < 6: raise Bad("주인공이 화면에 온전히 나오는 시간이 너무 짧아요. 다른 장면을 골라 주세요.")
-    return F, T, M, s, e, (ox, oy)
+    return F, T, M, s, e, (ox, oy), hi
 
 
 def limbs(f):
@@ -541,8 +561,21 @@ def photo(J, sam, im, opt, t, clip, why=None):
     (J / "track.json").write_text(json.dumps(dict(kind="still", why=why, width=w, height=h, fps=FPS, frames=1, crop=C, ref_center=q.tolist(), ref_half=float(r), center=[q.round(2).tolist()], size=[1.], reverse=False, standing=True, wobble=0., moving_camera=False, hole=float((hole > 0).mean()), source=dict(start=round(float(t), 2), seconds=0.)))); say("주인공을 오려 냈어요")
 
 
+def views(J, frames, masks, s, H=None):
+    try:
+        from multiview import collect
+        if H is None:
+            H = homographies(frames, masks)
+            origin = np.linalg.inv(H[s])
+            H = [origin @ t for t in H]
+        collect(J, frames, masks, s, H)
+    except Exception as e:
+        print("다른 시점을 쓰지 못했습니다:", e)
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("job", type=Path); ap.add_argument("--sam", required=True); o = ap.parse_args(); J = o.job
+    for old in ("views.npz", "refined.png", "observed.png", "multiview.json", "triangulated.npz"): (J / old).unlink(missing_ok=True)
     opt = json.loads((J / "options.json").read_text()) if (J / "options.json").exists() else {}; clip = Path(os.path.abspath(o.sam)).parent.parent / "NUI-Spatial-Studio/checkpoints/eval-clip"
     video = next((p for p in sorted(J.glob("video.*"))), None) or fail("영상 파일이 없어요."); t = opt.get("time"); clicks = opt.get("clicks") or ([opt["click"]] if opt.get("click") else None)
     import check_gpu  # noqa: F401
@@ -550,13 +583,28 @@ def main():
     if im is not None:
         say("사진을 읽고 있어요"); return land(J, im, 0.) if opt.get("land") else photo(J, Sam(o.sam), im, opt, 0., clip)
     say("영상을 훑어보고 있어요"); video, off = readable(video, J, t)
-    if opt.get("land"): im, q = sharpest(video, None if t is None else max(0., t - off)); return land(J, im, q + off)
+    if opt.get("land"):
+        im, q = sharpest(video, None if t is None else max(0., t - off))
+        land(J, im, q + off)
+        try:
+            lo, hi, _, _ = segment(video, q, 2.)
+            ts, frames = read(video, max(lo, q - 1.9), min(hi, q + 1.9))
+            ref = cv2.imread(str(J / 'ref.png'))
+            frames = [cv2.resize(letterbox([f])[0][0], ref.shape[1::-1]) for f in frames]
+            i = int(np.argmin(abs(ts - q)))
+            frames[i] = ref
+            views(J, frames, [np.zeros(ref.shape[:2], bool)] * len(frames), i)
+        except Exception as e:
+            print("고정 시점으로 만듭니다:", e)
+        return
     sam = Sam(o.sam)
     try: return film(J, opt, video, off, sam, t, clicks)
     except Bad as e: why = str(e)
     except Exception as e:
         if "out of memory" in str(e).lower(): raise
         traceback.print_exc(); why = f"{type(e).__name__}"
+    # The still may be a different frame from the rejected video reference.
+    (J / "views.npz").unlink(missing_ok=True)
     print("영상으로는 안 되어 한 장면으로 만듭니다:", why, flush=True); sam.free(); im, q = sharpest(video, None if t is None else max(0., t - off)); opt = dict(opt) if clicks else {k: v for k, v in opt.items() if k != "clicks"}; short = "길이가 짧아" if re.search("짧", why) else "움직임을 따라가지 못해"; photo(J, sam, im, opt, q + off, clip, why if "지어냈어요" in why else None if not clicks and "찾지 못했어요" in why else f"{short} 한 장면으로 만들었어요.")
 
 
@@ -567,11 +615,12 @@ def film(J, opt, video, off, sam, t, clicks):
         try: found = follow(video, sam, q, clicks, auto, opt.get("lines")); break
         except Bad as e: why = str(e); print("장면", round(q, 1), "초:", why, flush=True); sam.free()
     if not found: raise Bad(why)
-    frames, T, M, s, e, at = found; h, w = frames[0].shape[:2]; A = np.array([m.sum() for m in M], float); rf = float(np.clip((len(T) - 1) / (T[-1] - T[0]), 4, FPS)); t0 = float(T[s])
+    frames, T, M, s, e, at, shot_end = found; h, w = frames[0].shape[:2]; A = np.array([m.sum() for m in M], float); rf = float(np.clip((len(T) - 1) / (T[-1] - T[0]), 4, FPS))
     sharp = [cv2.Laplacian(cv2.cvtColor(frames[i], cv2.COLOR_BGR2GRAY), cv2.CV_32F)[M[i]].std() for i in range(s, e)]
-    lim = max(1, min(e - s - MIN_FRAMES, (e - s) // 3)); s += int(np.argmax([A[s + i] ** .5 * sharp[i] ** .5 for i in range(lim)])); t0 = float(T[s])   # 가장 잘 나온 첫 프레임
+    lim = max(1, min(e - s - MIN_FRAMES, (e - s) // 3)); s += int(np.argmax([A[s + i] ** .5 * sharp[i] ** .5 for i in range(lim)]))   # 가장 잘 나온 첫 프레임
     say("카메라 움직임을 계산하고 있어요"); H = homographies(frames, M); I = np.linalg.inv(H[s]); H = [I @ x for x in H]      # 고른 프레임 기준으로
     bg, ok = background(frames, M, H, s); M = [m if x.any() else x for m, x in zip(drop_static(frames, M, H, bg, ok), M)]; bg, ok = background(frames, embrace(M), H, s)
+    views(J, frames, M, s, H)
     frames, M, H = frames[s:e], M[s:e], H[s:e]; A = np.array([m.sum() for m in M], float); n = len(frames)
     c = np.array([[np.where(m)[1].mean(), np.where(m)[0].mean()] for m in M]); size = smooth(np.sqrt(A)); cs = np.stack([smooth(c[:, 0]), smooth(c[:, 1])], 1)
     ext = max(max(np.abs(np.where(m)[1] - q[0]).max(), np.abs(np.where(m)[0] - q[1]).max()) / z for m, q, z in zip(M, cs, size)) * 1.06
@@ -600,7 +649,7 @@ def film(J, opt, video, off, sam, t, clicks):
     prev = frames[0].copy(); con, _ = cv2.findContours(M[0].astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE); cv2.drawContours(prev, con, -1, (90, 230, 255), max(2, w // 320)); cv2.imwrite(str(J / "picked.jpg"), prev)
     back = n >= MIN_FRAMES and backwards(J / "crops"); step = -1 if back else 1
     (J / "track.json").write_text(json.dumps(dict(kind="film", width=w, height=h, fps=rf, frames=n, crop=C, ref_center=cs[0].tolist(), ref_half=float(ext * size[0]), center=q.round(2).tolist()[::step], size=(sc / sc[0]).round(4).tolist()[::step], reverse=bool(back),
-                                                  standing=wobble < .015, wobble=round(wobble, 4), moving_camera=bool(np.abs(H[-1] - np.eye(3)).max() > 2), hole=float(hole.mean()), source=dict(start=round(t0 + off, 2), seconds=round(n / rf, 2)))))
+                                                  standing=wobble < .015, wobble=round(wobble, 4), moving_camera=bool(np.abs(H[-1] - np.eye(3)).max() > 2), hole=float(hole.mean()), source=source_window(T, s, e, shot_end, off, rf))))
     say(f"주인공을 오려 냈어요 ({n}프레임)")
 
 

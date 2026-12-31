@@ -51,12 +51,68 @@ for i, ((u, v), s) in enumerate(zip(T["center"], T["size"])):
     a, x, y = fix[i][:3] if i < len(fix) else (1, 0, 0); z = Z0 / min(2.2, max(.45, s * a)); u, v = (u + (off[0] + x) * half * s) * k, (v + (off[1] + y) * half * s) * k
     track.append([(u - W / 2) * z / f, -(v - H / 2) * z / f, -z])
 lim = 2.5 * Z0; track = [[round(max(-lim, min(lim, c)) * grow, 4) for c in p] for p in track]
-out = dict(version=1, title=rd("options.json").get("title", "새 세계"), eye=1.6, median_depth=C["median_depth"] * grow, grow=grow, fov=C["fov_y"], fps=T["fps"], moving_camera=T["moving_camera"], film=[T["source"]["start"], T["source"]["seconds"]], actor=None)
+options = rd("options.json")
+out = dict(version=1, title=options.get("title", "새 세계"), eye=1.6, median_depth=C["median_depth"] * grow, grow=grow, fov=C["fov_y"], fps=T["fps"], moving_camera=T["moving_camera"], film=[T["source"]["start"], T["source"]["seconds"]], actor=None)
+if options.get("credit"): out["credit"] = options["credit"]
 out["land"] = T.get("kind") == "land"; out["still"] = T.get("kind") == "still"
 if fit and ((J / "anim/animated.glb").exists() or fix):
     x, _, z = track[0]
     out["actor"] = dict(file="anim/animated.glb" if (J / "anim/animated.glb").exists() else None, scale=fit["half_height"] * half * k * Z0 * grow / f / fit["model_half_height"], yaw=math.radians(fit["yaw"]) + math.atan2(-x, -z), track=track)
     if fix: out["actor"]["splats"] = "anim/hero.json"
     if shade: out["actor"]["shade"] = shade
-    if T.get("reverse") and fix: track.reverse()      # 거꾸로 계산한 움직임은 hero.json에서 이미 원래 순서로 되돌려져 있다
-(J / "world.json").write_text(json.dumps(out)); print("::세계가 완성됐어요", flush=True)
+    elif fix and T.get("standing"):
+        # Feet measured on the skinned body remain useful for a generated
+        # floor even when the camera depth below the animal is unreliable.
+        foot = rd("dress.json").get("shade")
+        if foot: out["actor"]["meshFoot"] = foot
+    if T.get("reverse") and fix:
+        # The splat animation was restored in step4_dress. The source
+        # GLB still follows the reversed crop order.
+        track.reverse()
+        if out["actor"]["file"]:
+            out["actor"]["meshReverse"] = True
+    if shade and T.get("kind", "film") == "film":
+        try:
+            import footlock
+            footlock.apply(out["actor"], J / "anim/hero.json")
+        except Exception as e:
+            print("발 접지 보정 생략:", e)
+if out['actor'] and out['actor'].get('splats') and out['actor'].get('file'):
+    try:
+        from mesh_color import bake
+        out['actor']['mesh'] = bake(J, ground=bool(shade or out['actor'].get('meshFoot')))
+    except Exception as e:
+        print("영상 색 입히기를 건너뛰고 원래 메시 색을 사용합니다:", e)
+if fix and out["actor"] and out["actor"].get("mesh"):
+    eyes = rd("dress.json").get("filmEyes")
+    if eyes and eyes.get("frames") == len(track):
+        out["actor"]["filmEyes"] = eyes
+if T["source"].get("timed"):
+    out["filmTimed"] = True
+if (J / "multiview.json").exists():
+    report = rd("multiview.json")
+    out["multiview"] = {k: report[k] for k in ("applied", "reason", "consistent", "indices", "method", "disagreement") if k in report}
+if (J / "scene/image.png").exists():
+    try:
+        from landform import build
+        verified = {}
+        out['landscape'] = build(J, out, C, verified_window=verified)
+        from fixed_yard import candidate
+        if candidate(out['landscape']):
+            out['landscape']['fixedVersion'] = 1
+        if verified.get('timed'):
+            out['film'] = [verified['start'], verified['seconds']]
+            out['filmTimed'] = True
+        print("::지형을 재고 사방으로 이어지는 길을 만들고 있어요", flush=True)
+    except Exception as e:
+        print("지형 추정을 건너뛰고 기존 공간을 사용합니다:", e)
+    try:
+        from webscene import cache
+        print("::웹에서 빠르게 열 수 있게 공간을 압축하고 있어요", flush=True)
+        out.update(cache(J, grow))
+    except Exception as e:
+        print("웹용 압축을 생략하고 원래 공간을 씁니다:", e)
+tmp = J / "world.tmp"
+tmp.write_text(json.dumps(out, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+tmp.replace(J / "world.json")
+print("::세계가 완성됐어요", flush=True)

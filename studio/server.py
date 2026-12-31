@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Frame to World 스튜디오: 월드 + 영상 -> 세계 만들기를 한곳에서.
    python3 studio/server.py [포트] [--check]      (표준 라이브러리만 사용. 이 컴퓨터에서만 접속된다. --check: 켜자마자 자동 시험, check.py)"""
-import http.server, json, os, re, shutil, signal, subprocess, sys, threading, time, uuid
+import gzip, http.server, json, os, re, shutil, signal, subprocess, sys, threading, time, uuid
+from tempfile import TemporaryDirectory
 from pathlib import Path
+from functools import lru_cache
+from hashlib import blake2s
 from urllib.parse import parse_qs, unquote, urlsplit
 from check import Check
 
@@ -11,8 +14,95 @@ AI = Path(os.environ.get("VALLEY_AI", Path.home() / "valley-ai")); WORLDS = Path
 NUI, AM, SAM, SPLAT, PAINT = AI / "NUI-Spatial-Studio", AI / "ActionMeshV2", AI / "models" / "sam2.1-hiera-small", AI / "models" / "triposplat", AI / "models" / "paint"
 NPY, APY = NUI / ".venv/bin/python", AM / ".venv/bin/python"
 MAX = 20 << 30; STILL = {"jpg", "jpeg", "jfif", "png", "webp", "heic", "heif", "bmp", "avif", "tif", "tiff"}; NOT = {"exe", "zip", "rar", "7z", "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "hwp", "hwpx", "txt", "mp3", "wav", "m4a", "flac", "ogg", "ply", "glb", "gltf", "obj", "fbx", "blend", "svg", "psd", "ai", "html", "json", "sh", "py"}      # 그 밖의 것은 무엇이든 받아서 열어 본다
-FILES = re.compile(r"(world\.json|picked\.jpg|plate_full\.png|scene/scene\.ply|anim/animated\.glb|anim/hero\.json|around/(?:around\.json|pano\.jpg|ring\.spz)|preview\.(?:mp4|jpg)|video\.[a-z0-9]+)")
+FILES = re.compile(r"(world\.json|picked\.jpg|plate_full\.png|scene/scene\.(?:ply|spz)|anim/(?:animated|walk)\.glb|anim/hero\.json|around/(?:around\.json|pano\.jpg|ring\.spz)|preview\.(?:mp4|jpg)|video\.[a-z0-9]+)")
 TYPES = {".js": "text/javascript", ".json": "application/json", ".glb": "model/gltf-binary", ".ply": "application/octet-stream", ".html": "text/html; charset=utf-8", ".css": "text/css", ".jpg": "image/jpeg", ".png": "image/png", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif"}
+
+
+@lru_cache(maxsize=128)
+def _has_mesh(path, mtime):
+    return bool(json.loads(path.read_text()).get("landscape"))
+
+
+def has_mesh(path):
+    try:
+        return _has_mesh(path, path.stat().st_mtime_ns)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+# A read-only overlay for old jobs. The browser still receives the exact
+# original world.json, and only asks for this when entering a mesh walk.
+@lru_cache(maxsize=128)
+def _legacy_candidate(world, modified, size):
+    data = json.loads(world.read_text()).get('landscape') or {}
+    if len(data.get('frames') or []) != 3:
+        return False
+    from fixed_yard import candidate
+    from post_views import candidate as has_lost_post
+    from frost_stone import candidate as has_ice
+    from rock_flank import candidate as has_flank
+    if candidate(data) or has_lost_post(data.get('rail')) or has_ice(data) or has_flank(data):
+        return True
+    court = data.get('courtyard') or {}
+    fence = court.get('fence')
+    if fence and data.get('panels') and not fence.get('runVersion') and not fence.get('run'):
+        return True
+    wall = court.get('window')
+    if wall and not wall.get('paneVersion') and not wall.get('panes'):
+        return True
+    if not data.get('crownVersion') and data.get('floorFrame') and any(
+            t.get('crown') and t.get('checks') and not t.get('envelope')
+            for t in data.get('grove') or []):
+        return True
+    return (not data.get('surfaceVersion') and not data.get('grain')
+            and ('grove' not in data or bool(data.get('grove') or data.get('panels'))))
+
+
+def detail_key(job, comparison=False):
+    try:
+        if not APY.is_file() or not (job/'views.npz').is_file():
+            return
+        world = job/'world.json'
+        stat = world.stat()
+        if not comparison and not _legacy_candidate(world, stat.st_ctime_ns, stat.st_size):
+            return
+        key = []
+        for name in ('world.json', 'views.npz', 'ref.png', 'scene/image.png', 'scene/camera.json',
+                     'scene/scene.ply', 'track.json', 'hole.png', 'around/paint.json',
+                     'multiview.json', 'triangulated.npz', *sorted(f.name for f in job.glob('video.*'))):
+            p = job/name
+            if p.is_file():
+                s = p.stat()
+                key.append((s.st_ino, s.st_ctime_ns, s.st_size))
+            elif len(key) < 4:
+                return
+            else:
+                key.append(None)
+        return tuple(key)
+    except (AttributeError, TypeError, ValueError, OSError):
+        return
+
+
+_detail_lock = threading.Lock()
+_comparison_lock = threading.Lock()
+
+
+@lru_cache(maxsize=16)
+def _walk_detail(job, key, comparison=False):
+    try:
+        # The legacy stereo pass writes its frame evidence in a private
+        # directory. Reclaim it even if the child times out.
+        with TemporaryDirectory() as tmp:
+            script = 'rock_flank.py' if comparison else 'walk_detail.py'
+            result = subprocess.run([str(APY), '-B', str(HERE/script), str(job)],
+                env=dict(os.environ, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1',
+                         PYTHONNOUSERSITE='1', TMPDIR=tmp),
+                capture_output=True, timeout=8, check=True)
+        if detail_key(job, comparison) == key:
+            return result.stdout
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return b'{}'
 
 
 class Failed(Exception): pass
@@ -97,12 +187,21 @@ class Studio:
         return m
 
     def public(self, j):
-        d = self.dir(j["id"]); pic = d / "picked.jpg"; return {**{k: j.get(k) for k in ("id", "title", "status", "error", "message", "progress", "created", "seconds")}, "scene": (d / "scene/scene.ply").exists() and "scene" in j.get("done", []), "world": (d / "world.json").exists(), "hero": "compose" in j.get("done", []) and "actor" not in j.get("skip", []), "note": self.note(j, d) if j["status"] == "ready" else "", "old": j["status"] == "ready" and (self.plain(d) or bool({"paint", "around", "move"} & set(j.get("skip", []))) or "dress" not in j.get("done", []) and (d / "anim/animated.glb").exists() and (d / "crops").is_dir()), "poster": pic.stat().st_mtime_ns // 1000000 if pic.exists() else 0, "video": (v := next((p.name for p in d.glob("video.*")), None)), "still": bool(v) and ((d / "preview.jpg").exists() or v.rsplit(".", 1)[-1].lower() in STILL), "preview": next((p.name for p in d.glob("preview.*") if p.suffix in (".mp4", ".jpg")), None)}
+        d = self.dir(j["id"])
+        pic = d / "picked.jpg"
+        # Older world.json files predate meshReverse. Share the track
+        # read with the existing note and keep the cached files intact.
+        track = {}
+        if j["status"] == "ready":
+            try:
+                track = json.loads((d / "track.json").read_text())
+            except (OSError, ValueError):
+                pass
+        detail = j["status"] == "ready" and detail_key(d) is not None
+        return {"walkDetail": detail, "meshReverse": bool(track.get("reverse")), **{k: j.get(k) for k in ("id", "title", "status", "error", "message", "progress", "created", "seconds", "route", "stop")}, "scene": (d / "scene/scene.ply").exists() and "scene" in j.get("done", []), "world": (d / "world.json").exists(), "mesh": has_mesh(d / "world.json"), "hero": "compose" in j.get("done", []) and "actor" not in j.get("skip", []), "note": self.note(j, track.get("why")) if j["status"] == "ready" else "", "old": j["status"] == "ready" and (self.plain(d) or bool({"paint", "around", "move"} & set(j.get("skip", []))) or "dress" not in j.get("done", []) and (d / "anim/animated.glb").exists() and (d / "crops").is_dir()), "poster": pic.stat().st_mtime_ns // 1000000 if pic.exists() else 0, "video": (v := next((p.name for p in d.glob("video.*")), None)), "still": bool(v) and ((d / "preview.jpg").exists() or v.rsplit(".", 1)[-1].lower() in STILL), "preview": next((p.name for p in d.glob("preview.*") if p.suffix in (".mp4", ".jpg")), None)}
 
-    def note(self, j, d):
+    def note(self, j, why):
         """완성됐지만 다른 방법으로 대신한 것이 있으면 그대로 알려 준다"""
-        try: why = json.loads((d / "track.json").read_text()).get("why")
-        except (OSError, ValueError): why = None
         k = j.get("skip", []); return " ".join(x for x in (why, "주인공을 만들지 못해 배경만 있어요." if "actor" in k and not why and "splat" in k else "움직임은 영상을 따라가지 못해 지어냈어요." if "move" in k else None, "사방은 배경을 이어 붙였어요." if {"paint", "around"} & set(k) else None) if x)
 
     def plain(self, d): return (d / "scene/scene.ply").exists() and not (d / "around/around.json").exists()      # 사방 풍경이 생기기 전에 만든 세계
@@ -232,6 +331,40 @@ class Studio:
         with self.lock: self.items[i] = j; self.save(j)
         return j
 
+    def journey(self, i):
+        """Split a new upload into linked jobs without duplicating the video."""
+        j = self.items[i]
+        if j["status"] != "uploaded" or self.missing():
+            raise Failed("새로 올린 영상으로 시작해 주세요.")
+        run = subprocess.run([str(APY), str(HERE / "chapters.py"), str(self.dir(i))],
+                             capture_output=True, text=True, timeout=240)
+        if run.returncode:
+            raise Failed("장면을 찾지 못했어요. 영상 한 장면을 직접 골라 주세요.")
+        times = json.loads(run.stdout.strip().splitlines()[-1])
+        if not times:
+            raise Failed("한 장면이 1초 이상 이어지는 영상을 골라 주세요.")
+        with self.cv:
+            if self.items.get(i) is not j or j["status"] != "uploaded":
+                raise Failed("이미 시작했거나 지운 영상이에요.")
+            src = next(self.dir(i).glob("video.*"))
+            if shutil.disk_usage(WORLDS).free < (4 + len(times)) * 2**30:
+                raise Failed("여러 장면을 만들 저장 공간이 부족해요.")
+            jobs = [j]
+            title = j["title"][:52]
+            try:
+                for k in range(1, len(times)):
+                    child = self.add(title)
+                    jobs.append(child)
+                    os.link(src, self.dir(child["id"]) / src.name)
+            except OSError:
+                for child in jobs[1:]:
+                    self.remove(child["id"])
+                raise Failed("장면을 연결할 수 없어요. 한 장면씩 만들어 주세요.")
+            for k, (job, t) in enumerate(zip(jobs, times)):
+                self.save(job, title=f"{title} · {k + 1:02}", route=i, stop=k)
+                self.start(job["id"], {"time": t})
+            return [job["id"] for job in jobs]
+
     def start(self, i, opt):
         with self.cv:
             j = self.items[i]
@@ -279,7 +412,31 @@ class Studio:
         with self.lock: self.items.pop(i); shutil.rmtree(self.dir(i), ignore_errors=True)
 
 
+def accepts_gzip(value):
+    # An explicit gzip preference overrides the wildcard, including q=0.
+    wildcard = False
+    for entry in value.lower().split(','):
+        coding, *params = (part.strip() for part in entry.split(';'))
+        if coding not in ('gzip', '*'):
+            continue
+        allowed = True
+        for param in params:
+            name, _, q = param.partition('=')
+            if name.strip() == 'q':
+                try:
+                    allowed = 0 < float(q) <= 1
+                except ValueError:
+                    allowed = False
+        if coding == 'gzip':
+            return allowed
+        wildcard = allowed
+    return wildcard
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
+    # Headers and payload use separate writes. On this loopback server,
+    # a delayed ACK can hold a small module body for about 40 ms.
+    disable_nagle_algorithm = True
     protocol_version = "HTTP/1.1"; studio = check = None
     def log_message(self, *a): pass
 
@@ -293,18 +450,93 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD": self.wfile.write(b)
 
+    def detail(self, data):
+        if data == b'{}':
+            return self.send(200, data)
+        # The same input can be reinterpreted by a newer build. Validate
+        # the actual bytes of the read-only overlay across server restarts.
+        tag = '"' + blake2s(data, digest_size=16).hexdigest() + '"'
+        matches = self.headers.get("If-None-Match", "").split(",")
+        same = any(v.strip().removeprefix('W/') in ('*', tag) for v in matches)
+        self.send_response(304 if same else 200)
+        self.send_header("Cache-Control", "private, no-cache")
+        self.send_header("ETag", tag)
+        if not same:
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if not same and self.command != "HEAD":
+            self.wfile.write(data)
+
     def file(self, p):
         if not p.is_file(): return self.send(404, {"error": "없는 파일이에요."})
-        n = p.stat().st_size; a, b = 0, n - 1; m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
-        if m: a = int(m[1]); b = min(n - 1, int(m[2])) if m[2] else n - 1
-        if a > b and n: return self.send(416, {"error": "range"})
-        self.send_response(206 if m else 200); self.send_header("Content-Type", TYPES.get(p.suffix.lower(), "application/octet-stream")); self.send_header("Content-Length", str(b - a + 1 if n else 0)); self.send_header("Accept-Ranges", "bytes"); self.send_header("Cache-Control", "no-cache")
-        if m: self.send_header("Content-Range", f"bytes {a}-{b}/{n}")
-        self.end_headers()
-        if self.command == "HEAD": return
-        with open(p, "rb") as f:
-            f.seek(a); left = b - a + 1
-            while left > 0 and (c := f.read(min(1 << 20, left))): self.wfile.write(c); left -= len(c)
+        try:
+            stream = p.open("rb")
+        except FileNotFoundError:
+            return self.send(404, {"error": "없는 파일이에요."})
+        with stream as f:
+            # A regeneration can replace a file under the same URL. Always
+            # revalidate and read the exact descriptor whose metadata we used.
+            stat = os.fstat(f.fileno())
+            n = stat.st_size
+            cacheable = p.name in {"pano.jpg", "walk.glb", "animated.glb", "world.json"}
+            tag = f'"{stat.st_ino:x}-{stat.st_ctime_ns:x}-{stat.st_mtime_ns:x}-{n:x}"'
+            policy = "private, no-cache" if cacheable else "no-cache"
+            # Compress only modest, generated walk rigs. A range always
+            # addresses the unchanged GLB. Revalidate before reading or
+            # compressing so a return trip does no extra work on the server.
+            vary = p.name == 'walk.glb' and 65536 <= n <= (8 << 20)
+            packed = vary and not self.headers.get('Range') and accepts_gzip(
+                ','.join(self.headers.get_all('Accept-Encoding', [])))
+            if packed:
+                tag = tag[:-1] + '-gzip"'
+            if cacheable:
+                matches = self.headers.get("If-None-Match", "").split(",")
+                if any(item.strip().removeprefix('W/') in ("*", tag) for item in matches):
+                    self.send_response(304)
+                    self.send_header("Cache-Control", policy)
+                    self.send_header("ETag", "W/" + tag)
+                    if vary:
+                        self.send_header("Vary", "Accept-Encoding")
+                    self.end_headers()
+                    return
+            a, b = 0, n-1
+            m = re.fullmatch(r"bytes=([0-9]+)-([0-9]*)", self.headers.get("Range") or "")
+            # A weak validator cannot confirm a partial representation.
+            if cacheable and self.headers.get("If-Range"):
+                m = None
+            if m:
+                a = int(m[1])
+                b = min(b, int(m[2])) if m[2] else b
+                if a > b:
+                    return self.send(416, {"error": "range"})
+            if packed:
+                body = gzip.compress(f.read(n), compresslevel=1, mtime=0)
+            self.send_response(206 if m else 200)
+            self.send_header("Content-Type", TYPES.get(p.suffix.lower(), "application/octet-stream"))
+            if vary:
+                self.send_header("Vary", "Accept-Encoding")
+            if packed:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Content-Length", str(len(body)))
+            else:
+                self.send_header("Content-Length", str(b-a+1))
+                self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", policy)
+            if cacheable:
+                self.send_header("ETag", "W/" + tag)
+            if m:
+                self.send_header("Content-Range", f"bytes {a}-{b}/{n}")
+            self.end_headers()
+            if self.command == "HEAD": return
+            if packed:
+                self.wfile.write(body)
+                return
+            f.seek(a)
+            left = b-a+1
+            while left > 0 and (c := f.read(min(1 << 20, left))):
+                self.wfile.write(c)
+                left -= len(c)
 
     def route(self):
         S = self.studio; u = urlsplit(self.path); path = unquote(u.path); q = parse_qs(u.query); size = int(self.headers.get("Content-Length") or 0)
@@ -315,8 +547,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.file(p) if WEB.resolve() in p.parents else self.send(404, {"error": "없는 파일이에요."})
         if path == "/api/studio": return self.send(200, {"studio": 1, "missing": S.missing()})
         if path == "/api/worlds" and self.command == "GET":
-            with S.lock: js = list(S.items.values())
-            return self.send(200, sorted((S.public(j) for j in js), key=lambda j: -j["created"]))
+            with S.lock: js = [j.copy() for j in S.items.values()]
+            # A single ready shot may belong to a longer, unfinished video.
+            sizes = {}
+            for j in js:
+                if j.get("route"):
+                    sizes[j["route"]] = sizes.get(j["route"], 0) + 1
+            items = [S.public(j) for j in js]
+            for item in items:
+                if item.get("route"):
+                    item["routeSize"] = sizes[item["route"]]
+            return self.send(200, sorted(items, key=lambda j: -j["created"]))
         if path.startswith("/api/check"):                                      # 자동 시험
             C, body = self.check, self.rfile.read(min(1 << 16, size)) if size else b""
             if self.command == "POST":
@@ -346,9 +587,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.command in ("GET", "HEAD"):
             if not rest: return self.send(200, S.public(S.items[i]))
             if rest == "log": return self.file(S.dir(i) / "log.txt")
+            if rest in ("walk-detail.json", "rock-views.json"):
+                comparison = rest == "rock-views.json"
+                # Serializing just this optional CPU pass also deduplicates
+                # simultaneous opens. Never block studio progress or files.
+                with (_comparison_lock if comparison else _detail_lock):
+                    job = S.dir(i)
+                    key = detail_key(job, comparison) if S.items.get(i, {}).get('status') == 'ready' else None
+                    detail = _walk_detail(job, key, comparison) if key else b'{}'
+                return self.detail(detail)
             return self.file(S.dir(i) / rest) if FILES.fullmatch(rest) else self.send(404, {"error": "없는 파일이에요."})
         body = self.rfile.read(min(1 << 21, size))
         if self.command == "DELETE" and not rest: S.remove(i); return self.send(200, {"deleted": True})
+        if self.command == "POST" and rest == "journey":
+            try: return self.send(200, {"ids": S.journey(i)})
+            except (Failed, subprocess.TimeoutExpired) as e:
+                return self.send(409, {"error": str(e) if isinstance(e, Failed) else "장면을 찾는 데 너무 오래 걸려요."})
         if self.command == "POST" and rest == "preview":
             try: return self.send(200, S.show(i))
             except (Failed, subprocess.TimeoutExpired) as e: return self.send(409, {"error": str(e) if isinstance(e, Failed) else "이 파일을 바꾸는 데 너무 오래 걸려요. MP4로 바꿔서 넣어 주세요."})
